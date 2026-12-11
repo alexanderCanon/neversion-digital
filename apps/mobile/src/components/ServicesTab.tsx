@@ -1,8 +1,18 @@
 import { useMemo, useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { money, parseQuetzales, request } from '../lib/api';
 import type { Service } from '../types';
-import { Action, Field, styles } from './ui';
+import { colors } from './theme';
+import {
+  Action,
+  Badge,
+  Card,
+  CollapsibleFormCard,
+  EmptyState,
+  Field,
+  SectionHeader,
+  styles,
+} from './ui';
 
 export function ServicesTab({
   services,
@@ -19,6 +29,7 @@ export function ServicesTab({
   run: (work: () => Promise<void>) => Promise<void>;
   refresh: () => Promise<void>;
 }) {
+  const [formOpen, setFormOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [editingId, setEditingId] = useState<string>();
   const [name, setName] = useState('');
@@ -44,6 +55,7 @@ export function ServicesTab({
     setPriceFull('');
     setMaxProfiles('5');
     setDurationDays('30');
+    setFormOpen(false);
   }
 
   function startEdit(item: Service) {
@@ -54,20 +66,44 @@ export function ServicesTab({
     setPriceFull(item.price_full_cents !== null ? (item.price_full_cents / 100).toFixed(2) : '');
     setMaxProfiles(String(item.max_profiles));
     setDurationDays(String(item.duration_days));
+    setFormOpen(true);
   }
+
+  const isFormVisible = formOpen || !!editingId;
 
   return (
     <>
       {admin && (
-        <View style={styles.card}>
-          <Text style={styles.title}>{editingId ? 'Editar servicio' : 'Nuevo servicio'}</Text>
+        <CollapsibleFormCard
+          title={editingId ? 'Editar servicio' : 'Nuevo servicio'}
+          subtitle={editingId ? 'Ajusta tarifas, duración o perfiles' : 'Define precios por perfil o cuenta completa'}
+          open={isFormVisible}
+          onToggle={() => {
+            if (isFormVisible) resetForm();
+            else setFormOpen(true);
+          }}
+          openLabel="+ Nuevo servicio"
+          closeLabel={editingId ? 'Cancelar' : 'Cerrar'}
+        >
           <View style={styles.row}>
             <Field label="Nombre" value={name} change={setName} placeholder="Ej. Netflix 4K" />
             <Field label="Categoría (opcional)" value={category} change={setCategory} placeholder="Streaming, Música, IA…" />
           </View>
           <View style={styles.row}>
-            <Field label="Precio perfil (Q)" value={priceProfile} change={setPriceProfile} keyboard="decimal-pad" placeholder="35.00" />
-            <Field label="Precio cuenta completa (Q, opcional)" value={priceFull} change={setPriceFull} keyboard="decimal-pad" placeholder="140.00" />
+            <Field
+              label="Precio perfil (Q)"
+              value={priceProfile}
+              change={setPriceProfile}
+              keyboard="decimal-pad"
+              placeholder="35.00"
+            />
+            <Field
+              label="Precio cuenta completa (Q)"
+              value={priceFull}
+              change={setPriceFull}
+              keyboard="decimal-pad"
+              placeholder="140.00"
+            />
           </View>
           <View style={styles.row}>
             <Field label="Máx. perfiles" value={maxProfiles} change={setMaxProfiles} keyboard="number-pad" placeholder="5" />
@@ -76,6 +112,7 @@ export function ServicesTab({
           <View style={styles.tabs}>
             <Action
               label={editingId ? 'Guardar cambios' : 'Guardar servicio'}
+              variant="primary"
               disabled={busy}
               onPress={() =>
                 void run(async () => {
@@ -99,55 +136,120 @@ export function ServicesTab({
                 })
               }
             />
-            {editingId && <Action label="Cancelar edición" subtle disabled={busy} onPress={resetForm} />}
+            {editingId && <Action label="Cancelar edición" variant="outline" disabled={busy} onPress={resetForm} />}
           </View>
-        </View>
+        </CollapsibleFormCard>
       )}
 
-      <Field label={`Buscar servicios (${filtered.length})`} value={search} change={setSearch} placeholder="Nombre o categoría…" />
+      <SectionHeader
+        title="Catálogo de servicios"
+        subtitle={`${filtered.length} ${filtered.length === 1 ? 'servicio' : 'servicios'}`}
+      />
 
-      {filtered.length === 0 && <Text style={styles.caption}>No hay servicios que coincidan.</Text>}
+      <Field
+        label="Buscar servicios"
+        value={search}
+        change={setSearch}
+        placeholder="Nombre o categoría…"
+      />
+
+      {filtered.length === 0 && (
+        <EmptyState
+          title="No hay servicios que coincidan"
+          description="Agrega servicios a tu catálogo para comenzar a vender suscripciones."
+        />
+      )}
 
       {filtered.map((item) => (
-        <View key={item.id} style={styles.card}>
+        <Card key={item.id} accent="gold">
           <View style={styles.heading}>
             <Text style={styles.title}>{item.name}</Text>
-            {!!item.category && <Text style={styles.badge}>{item.category}</Text>}
+            {!!item.category && <Badge label={item.category} tone="gold" showDot={false} />}
           </View>
-          <Text style={styles.caption}>
-            Perfil: {money(item.price_cents)}
-            {item.price_full_cents !== null ? ` · Completa: ${money(item.price_full_cents)}` : ''}
-          </Text>
+
+          <View style={localStyles.pricingRow}>
+            <View style={localStyles.priceBox}>
+              <Text style={localStyles.priceLabel}>Perfil</Text>
+              <Text style={styles.priceText}>{money(item.price_cents)}</Text>
+            </View>
+            {item.price_full_cents !== null && (
+              <View style={localStyles.priceBox}>
+                <Text style={localStyles.priceLabel}>Cuenta completa</Text>
+                <Text style={styles.priceText}>{money(item.price_full_cents)}</Text>
+              </View>
+            )}
+          </View>
+
           <Text style={styles.muted}>
-            {item.max_profiles} {item.max_profiles === 1 ? 'perfil' : 'perfiles'} · {item.duration_days} días
+            {item.max_profiles} {item.max_profiles === 1 ? 'perfil' : 'perfiles'} · Ciclo de {item.duration_days} días
           </Text>
+
           {admin && (
             <View style={styles.tabs}>
-              <Action label="Editar" subtle disabled={busy} onPress={() => startEdit(item)} />
+              <Action
+                label="Editar"
+                accessibilityLabel={`Editar servicio ${item.name}`}
+                variant="outline"
+                compact
+                disabled={busy}
+                onPress={() => startEdit(item)}
+              />
               <Action
                 label="Archivar"
-                danger
+                accessibilityLabel={`Archivar servicio ${item.name}`}
+                variant="danger"
+                compact
                 disabled={busy}
                 onPress={() =>
-                  Alert.alert('Archivar servicio', `¿Archivar ${item.name}? Las suscripciones existentes se conservan.`, [
-                    { text: 'Volver', style: 'cancel' },
-                    {
-                      text: 'Archivar',
-                      style: 'destructive',
-                      onPress: () =>
-                        void run(async () => {
-                          await request('services/' + item.id, token, 'DELETE');
-                          if (editingId === item.id) resetForm();
-                          await refresh();
-                        }),
-                    },
-                  ])
+                  Alert.alert(
+                    'Archivar servicio',
+                    `¿Archivar ${item.name}? Las suscripciones existentes se conservan.`,
+                    [
+                      { text: 'Volver', style: 'cancel' },
+                      {
+                        text: 'Archivar',
+                        style: 'destructive',
+                        onPress: () =>
+                          void run(async () => {
+                            await request('services/' + item.id, token, 'DELETE');
+                            if (editingId === item.id) resetForm();
+                            await refresh();
+                          }),
+                      },
+                    ],
+                  )
                 }
               />
             </View>
           )}
-        </View>
+        </Card>
       ))}
     </>
   );
 }
+
+const localStyles = StyleSheet.create({
+  pricingRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  priceBox: {
+    flex: 1,
+    minWidth: 120,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    gap: 2,
+  },
+  priceLabel: {
+    color: colors.inkMuted,
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+});
