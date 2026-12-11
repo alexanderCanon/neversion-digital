@@ -13,5 +13,8 @@
     "name": "LOGIN_LIMIT",
     "namespace_id": "739011",
     "simple": { "limit": 8, "period": 60 }
-  }]
+  }],
+  "triggers": {
+    "crons": ["0 14 * * *"]
+  }
 }
