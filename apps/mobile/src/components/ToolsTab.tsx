@@ -2,7 +2,17 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { addDaysToDate, money, parseQuetzales, request, todayDate } from '../lib/api';
 import type { Receipt, Subscription } from '../types';
-import { Action, Field, styles } from './ui';
+import {
+  Action,
+  Badge,
+  Card,
+  Chip,
+  CollapsibleFormCard,
+  EmptyState,
+  Field,
+  SectionHeader,
+  styles,
+} from './ui';
 
 type TelegramResult = {
   configured: boolean;
@@ -27,6 +37,7 @@ export function ToolsTab({
   run: (work: () => Promise<void>) => Promise<void>;
   refreshAll: () => Promise<void>;
 }) {
+  const [receiptFormOpen, setReceiptFormOpen] = useState(true);
   const [bank, setBank] = useState('');
   const [reference, setReference] = useState('');
   const [amount, setAmount] = useState('');
@@ -53,14 +64,18 @@ export function ToolsTab({
 
   return (
     <>
-      <View style={styles.card}>
-        <Text style={styles.title}>Notificador de Telegram</Text>
+      <Card accent="gold" highlight>
+        <View style={styles.heading}>
+          <Text accessibilityRole="header" style={styles.title}>Notificador de Telegram</Text>
+          <Badge label="Diario · 8:00 AM" tone="gold" />
+        </View>
         <Text style={styles.muted}>
           El Worker ejecuta un recordatorio automático todos los días a las 8:00 AM (hora Guatemala).
           Requiere los secretos TELEGRAM_BOT_TOKEN y TELEGRAM_CHAT_ID en Cloudflare.
         </Text>
         <Action
           label="Enviar resumen a Telegram ahora"
+          variant="primary"
           disabled={busy}
           onPress={() =>
             void run(async () => {
@@ -70,24 +85,35 @@ export function ToolsTab({
           }
         />
         {telegramResult && (
-          <View style={{ gap: 6, padding: 10, backgroundColor: '#0B101D', borderRadius: 10 }}>
-            <Text style={styles.caption}>
-              {telegramResult.sent
-                ? 'Enviado a Telegram correctamente.'
-                : telegramResult.configured
-                  ? 'Telegram configurado (sin pendientes).'
-                  : 'Telegram aún no configurado en el Worker (vista previa local):'}
-            </Text>
+          <View style={styles.subPanel}>
+            <View style={styles.heading}>
+              <Text style={styles.caption}>
+                {telegramResult.sent
+                  ? 'Enviado a Telegram correctamente.'
+                  : telegramResult.configured
+                    ? 'Telegram configurado (sin pendientes).'
+                    : 'Vista previa local (Telegram sin configurar):'}
+              </Text>
+              <Badge
+                label={telegramResult.sent ? 'Enviado' : 'Vista previa'}
+                tone={telegramResult.sent ? 'active' : 'gold'}
+              />
+            </View>
             <Text style={styles.muted}>
               Vencidas: {telegramResult.overdueCount} · Por vencer: {telegramResult.dueSoonCount}
             </Text>
             <Text style={styles.muted}>{telegramResult.preview}</Text>
           </View>
         )}
-      </View>
+      </Card>
 
-      <View style={styles.card}>
-        <Text style={styles.title}>Registrar comprobante (anti-duplicados)</Text>
+      <CollapsibleFormCard
+        title="Registrar comprobante"
+        subtitle="Control anti-duplicados por banco y referencia"
+        open={receiptFormOpen}
+        onToggle={() => setReceiptFormOpen((prev) => !prev)}
+        openLabel="+ Registrar"
+      >
         <Text style={styles.muted}>
           Evita boletas repetidas por banco + referencia. También puedes vincularlo para renovar una suscripción al instante.
         </Text>
@@ -103,14 +129,22 @@ export function ToolsTab({
 
         {activeSubs.length > 0 && (
           <>
-            <Text style={styles.caption}>Renovar suscripción con este pago (opcional)</Text>
+            <Text style={styles.fieldLabel}>Renovar suscripción con este pago (opcional)</Text>
             <View style={styles.tabs}>
-              <Action label="Solo registrar" subtle={subId !== ''} onPress={() => { setSubId(''); setNewDueOn(''); }} />
+              <Chip
+                label="Solo registrar"
+                selected={subId === ''}
+                onPress={() => {
+                  setSubId('');
+                  setNewDueOn('');
+                }}
+              />
               {activeSubs.slice(0, 12).map((sub) => (
-                <Action
+                <Chip
                   key={sub.id}
                   label={`${sub.client_name} · ${sub.service_name}`}
-                  subtle={subId !== sub.id}
+                  selected={subId === sub.id}
+                  tone="gold"
                   onPress={() => chooseSubscription(sub)}
                 />
               ))}
@@ -123,6 +157,7 @@ export function ToolsTab({
 
         <Action
           label={subId ? 'Guardar comprobante y renovar' : 'Guardar comprobante'}
+          variant="primary"
           disabled={busy || !bank.trim() || !reference.trim() || !amount.trim()}
           onPress={() =>
             void run(async () => {
@@ -145,22 +180,32 @@ export function ToolsTab({
             })
           }
         />
-      </View>
+      </CollapsibleFormCard>
 
-      <Text style={styles.title}>Últimos comprobantes ({receipts.length})</Text>
-      {receipts.length === 0 && <Text style={styles.caption}>Todavía no hay comprobantes registrados.</Text>}
+      <SectionHeader
+        title="Últimos comprobantes"
+        subtitle={`${receipts.length} ${receipts.length === 1 ? 'registro' : 'registros'}`}
+      />
+
+      {receipts.length === 0 && (
+        <EmptyState
+          title="Todavía no hay comprobantes registrados"
+          description="Registra una boleta bancaria arriba para llevar el control anti-duplicados."
+        />
+      )}
+
       {receipts.map((item) => (
-        <View key={item.id} style={styles.card}>
+        <Card key={item.id} accent="blue">
           <View style={styles.heading}>
             <Text style={styles.title}>{item.bank} #{item.reference}</Text>
-            <Text style={styles.badge}>{money(item.amount_cents)}</Text>
+            <Badge label={money(item.amount_cents)} tone="gold" showDot={false} />
           </View>
           <Text style={styles.caption}>
             Fecha: {item.paid_on}
             {item.client_name ? ` · ${item.client_name} (${item.service_name})` : ''}
           </Text>
           {!!item.summary && <Text style={styles.muted}>{item.summary}</Text>}
-        </View>
+        </Card>
       ))}
     </>
   );
