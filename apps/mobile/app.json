@@ -5,13 +5,23 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "icon": "./assets/logo.jpg",
+    "splash": {
+      "image": "./assets/logo.jpg",
+      "resizeMode": "contain",
+      "backgroundColor": "#0C172B"
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.neversion.digital"
     },
     "android": {
       "predictiveBackGestureEnabled": false,
-      "package": "com.neversion.digital"
+      "package": "com.neversion.digital",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/logo.jpg",
+        "backgroundColor": "#0C172B"
+      }
     },
     "scheme": "neversiondigital",
     "plugins": [

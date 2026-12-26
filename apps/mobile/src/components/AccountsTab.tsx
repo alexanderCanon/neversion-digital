@@ -1,8 +1,21 @@
 import { useMemo, useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { money, parseQuetzales, request } from '../lib/api';
 import type { Account, Profile, Service } from '../types';
-import { Action, Field, styles } from './ui';
+import { colors } from './theme';
+import {
+  Action,
+  Badge,
+  type BadgeTone,
+  Card,
+  Chip,
+  CollapsibleFormCard,
+  EmptyState,
+  Field,
+  SectionHeader,
+  StatCard,
+  styles,
+} from './ui';
 
 const statusLabels: Record<Account['status'], string> = {
   active: 'Activa',
@@ -10,10 +23,22 @@ const statusLabels: Record<Account['status'], string> = {
   expired: 'Vencida',
 };
 
+const accountStatusTones: Record<Account['status'], BadgeTone> = {
+  active: 'active',
+  suspended: 'soon',
+  expired: 'overdue',
+};
+
 const profileStatusLabels: Record<Profile['status'], string> = {
   available: 'Libre',
   occupied: 'Ocupado',
   inactive: 'Inactivo',
+};
+
+const profileStatusTones: Record<Profile['status'], BadgeTone> = {
+  available: 'active',
+  occupied: 'blue',
+  inactive: 'neutral',
 };
 
 export function AccountsTab({
@@ -33,6 +58,7 @@ export function AccountsTab({
   run: (work: () => Promise<void>) => Promise<void>;
   refresh: () => Promise<void>;
 }) {
+  const [formOpen, setFormOpen] = useState(false);
   const [filterService, setFilterService] = useState('');
   const [search, setSearch] = useState('');
   const [expandedId, setExpandedId] = useState<string>();
@@ -57,6 +83,18 @@ export function AccountsTab({
   const [profilePin, setProfilePin] = useState('');
   const [profileStatus, setProfileStatus] = useState<Profile['status']>('available');
   const [addingProfileAccountId, setAddingProfileAccountId] = useState<string>();
+
+  const stats = useMemo(() => {
+    let free = 0;
+    let occupied = 0;
+    for (const acc of accounts) {
+      for (const prof of acc.profiles) {
+        if (prof.status === 'available') free++;
+        else if (prof.status === 'occupied') occupied++;
+      }
+    }
+    return { total: accounts.length, free, occupied };
+  }, [accounts]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -83,6 +121,7 @@ export function AccountsTab({
     setStatus('active');
     setProfileCount('5');
     setNotes('');
+    setFormOpen(false);
   }
 
   function startEditAccount(item: Account) {
@@ -97,6 +136,7 @@ export function AccountsTab({
     setRenewalDate(item.renewal_date);
     setStatus(item.status);
     setNotes(item.notes);
+    setFormOpen(true);
   }
 
   function resetProfileForm() {
@@ -112,36 +152,58 @@ export function AccountsTab({
     setProfileCount(String(service.max_profiles));
   }
 
+  const isFormVisible = formOpen || !!editingId;
+
   return (
     <>
+      <View style={styles.statsRow}>
+        <StatCard label="Cuentas" value={stats.total} tone="blue" />
+        <StatCard label="Perfiles libres" value={stats.free} tone="success" />
+        <StatCard label="Ocupados" value={stats.occupied} tone="gold" />
+      </View>
+
       {admin && (
-        <View style={styles.card}>
-          <Text style={styles.title}>{editingId ? 'Editar cuenta' : 'Nueva cuenta de inventario'}</Text>
+        <CollapsibleFormCard
+          title={editingId ? 'Editar cuenta' : 'Nueva cuenta de inventario'}
+          subtitle={editingId ? 'Actualiza credenciales, costo o estado' : 'Registra una cuenta y genera sus perfiles'}
+          open={isFormVisible}
+          onToggle={() => {
+            if (isFormVisible) resetAccountForm();
+            else setFormOpen(true);
+          }}
+          openLabel="+ Nueva cuenta"
+          closeLabel={editingId ? 'Cancelar' : 'Cerrar'}
+        >
           {!editingId && (
             <>
-              <Text style={styles.caption}>Servicio</Text>
+              <Text style={styles.fieldLabel}>Servicio</Text>
               <View style={styles.tabs}>
                 {services.map((svc) => (
-                  <Action
+                  <Chip
                     key={svc.id}
                     label={svc.name}
-                    subtle={svc.id !== serviceId}
+                    selected={svc.id === serviceId}
                     onPress={() => selectServiceForNew(svc)}
                   />
                 ))}
               </View>
-              {services.length === 0 && <Text style={styles.muted}>Crea primero un servicio en la pestaña Servicios.</Text>}
+              {services.length === 0 && (
+                <Text style={styles.muted}>Crea primero un servicio en la pestaña Servicios.</Text>
+              )}
             </>
           )}
+
           <View style={styles.row}>
             <Field label="Correo / usuario" value={email} change={setEmail} keyboard="email-address" placeholder="cuenta@correo.com" />
             <Field label="Contraseña" value={password} change={setPassword} placeholder="clave123" />
           </View>
-          <Text style={styles.caption}>Modo de venta</Text>
+
+          <Text style={styles.fieldLabel}>Modo de venta</Text>
           <View style={styles.tabs}>
-            <Action label="Por perfiles" subtle={saleMode !== 'profile'} onPress={() => setSaleMode('profile')} />
-            <Action label="Cuenta completa" subtle={saleMode !== 'full'} onPress={() => setSaleMode('full')} />
+            <Chip label="Por perfiles" selected={saleMode === 'profile'} tone="gold" onPress={() => setSaleMode('profile')} />
+            <Chip label="Cuenta completa" selected={saleMode === 'full'} tone="gold" onPress={() => setSaleMode('full')} />
           </View>
+
           <View style={styles.row}>
             <Field label="Plan (opcional)" value={plan} change={setPlan} placeholder="Premium 4K" />
             <Field label="Costo proveedor (Q)" value={cost} change={setCost} keyboard="decimal-pad" placeholder="0.00" />
@@ -150,23 +212,28 @@ export function AccountsTab({
             <Field label="Proveedor (opcional)" value={source} change={setSource} placeholder="Proveedor / Tarjeta" />
             <Field label="Renovación (AAAA-MM-DD)" value={renewalDate} change={setRenewalDate} placeholder="2027-01-30" />
           </View>
+
           {!editingId && saleMode === 'profile' && (
             <Field label="Perfiles a generar" value={profileCount} change={setProfileCount} keyboard="number-pad" placeholder="5" />
           )}
+
           {editingId && (
             <>
-              <Text style={styles.caption}>Estado de la cuenta</Text>
+              <Text style={styles.fieldLabel}>Estado de la cuenta</Text>
               <View style={styles.tabs}>
                 {(['active', 'suspended', 'expired'] as const).map((st) => (
-                  <Action key={st} label={statusLabels[st]} subtle={status !== st} onPress={() => setStatus(st)} />
+                  <Chip key={st} label={statusLabels[st]} selected={status === st} onPress={() => setStatus(st)} />
                 ))}
               </View>
             </>
           )}
+
           <Field label="Notas (opcional)" value={notes} change={setNotes} placeholder="Detalles del proveedor o cuenta" multiline />
+
           <View style={styles.tabs}>
             <Action
               label={editingId ? 'Guardar cambios' : 'Crear cuenta y perfiles'}
+              variant="primary"
               disabled={busy || (!editingId && !serviceId)}
               onPress={() =>
                 void run(async () => {
@@ -203,55 +270,86 @@ export function AccountsTab({
                 })
               }
             />
-            {editingId && <Action label="Cancelar edición" subtle disabled={busy} onPress={resetAccountForm} />}
+            {editingId && <Action label="Cancelar edición" variant="outline" disabled={busy} onPress={resetAccountForm} />}
           </View>
-        </View>
+        </CollapsibleFormCard>
       )}
 
+      <SectionHeader
+        title="Inventario de cuentas"
+        subtitle={`${filtered.length} ${filtered.length === 1 ? 'cuenta' : 'cuentas'}`}
+      />
+
       {services.length > 0 && (
-        <View style={styles.tabs}>
-          <Action label="Todos" subtle={filterService !== ''} onPress={() => setFilterService('')} />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={localStyles.filterRow}>
+          <Chip label="Todos" selected={filterService === ''} onPress={() => setFilterService('')} />
           {services.map((svc) => (
-            <Action
+            <Chip
               key={svc.id}
               label={svc.name}
-              subtle={filterService !== svc.id}
+              selected={filterService === svc.id}
               onPress={() => setFilterService(svc.id)}
             />
           ))}
-        </View>
+        </ScrollView>
       )}
 
-      <Field label={`Buscar cuentas (${filtered.length})`} value={search} change={setSearch} placeholder="Correo, servicio, proveedor…" />
+      <Field
+        label="Buscar cuentas"
+        value={search}
+        change={setSearch}
+        placeholder="Correo, servicio, proveedor…"
+      />
 
-      {filtered.length === 0 && <Text style={styles.caption}>No hay cuentas registradas.</Text>}
+      {filtered.length === 0 && (
+        <EmptyState
+          title="No hay cuentas registradas"
+          description="Agrega cuentas a tu inventario para asignar perfiles a tus clientes."
+        />
+      )}
 
       {filtered.map((item) => {
         const activeProfiles = item.profiles.filter((p) => p.status !== 'inactive');
         const freeProfiles = activeProfiles.filter((p) => p.status === 'available').length;
         const expanded = expandedId === item.id;
+
         return (
-          <View key={item.id} style={styles.card}>
+          <Card
+            key={item.id}
+            accent={item.status === 'active' ? (freeProfiles > 0 ? 'blue' : 'gold') : 'danger'}
+          >
             <View style={styles.heading}>
               <Text style={styles.title}>{item.service_name}</Text>
-              <Text style={styles.badge}>
-                {freeProfiles}/{activeProfiles.length} libres · {statusLabels[item.status]}
+              <View style={localStyles.badgeGroup}>
+                <Badge
+                  label={`${freeProfiles}/${activeProfiles.length} libres`}
+                  tone={freeProfiles > 0 ? 'gold' : 'neutral'}
+                />
+                <Badge label={statusLabels[item.status]} tone={accountStatusTones[item.status]} />
+              </View>
+            </View>
+
+            <View style={styles.subPanel}>
+              <Text style={styles.caption}>
+                {item.email}
+                {item.password ? ` · Clave: ${item.password}` : ''}
+              </Text>
+              <Text style={styles.muted}>
+                {item.sale_mode === 'full' ? 'Cuenta completa' : 'Por perfiles'}
+                {item.plan ? ` · ${item.plan}` : ''}
+                {item.cost_cents > 0 ? ` · Costo: ${money(item.cost_cents)}` : ''}
+                {item.renewal_date ? ` · Renueva: ${item.renewal_date}` : ''}
+                {item.source ? ` · ${item.source}` : ''}
               </Text>
             </View>
-            <Text style={styles.caption}>{item.email}{item.password ? ` · Clave: ${item.password}` : ''}</Text>
-            <Text style={styles.muted}>
-              {item.sale_mode === 'full' ? 'Cuenta completa' : 'Por perfiles'}
-              {item.plan ? ` · ${item.plan}` : ''}
-              {item.cost_cents > 0 ? ` · Costo: ${money(item.cost_cents)}` : ''}
-              {item.renewal_date ? ` · Renueva: ${item.renewal_date}` : ''}
-              {item.source ? ` · ${item.source}` : ''}
-            </Text>
+
             {!!item.notes && <Text style={styles.muted}>{item.notes}</Text>}
 
             <View style={styles.tabs}>
               <Action
-                label={expanded ? 'Ocultar perfiles' : `Ver perfiles (${item.profiles.length})`}
-                subtle
+                label={expanded ? 'Ocultar perfiles' : `Perfiles (${item.profiles.length})`}
+                variant="subtle"
+                compact
                 onPress={() => {
                   resetProfileForm();
                   setExpandedId(expanded ? undefined : item.id);
@@ -259,10 +357,19 @@ export function AccountsTab({
               />
               {admin && (
                 <>
-                  <Action label="Editar" subtle disabled={busy} onPress={() => startEditAccount(item)} />
+                  <Action
+                    label="Editar"
+                    accessibilityLabel={`Editar cuenta ${item.email}`}
+                    variant="outline"
+                    compact
+                    disabled={busy}
+                    onPress={() => startEditAccount(item)}
+                  />
                   <Action
                     label="Archivar"
-                    danger
+                    accessibilityLabel={`Archivar cuenta ${item.email}`}
+                    variant="danger"
+                    compact
                     disabled={busy}
                     onPress={() =>
                       Alert.alert('Archivar cuenta', `¿Archivar ${item.email}?`, [
@@ -285,9 +392,9 @@ export function AccountsTab({
             </View>
 
             {expanded && (
-              <View style={{ gap: 10, paddingTop: 6, borderTopWidth: 1, borderTopColor: '#27324A' }}>
+              <View style={localStyles.profilesSection}>
                 {item.profiles.map((prof) => (
-                  <View key={prof.id} style={{ gap: 6, padding: 10, backgroundColor: '#0B101D', borderRadius: 10 }}>
+                  <View key={prof.id} style={localStyles.profileRow}>
                     {editingProfileId === prof.id ? (
                       <>
                         <View style={styles.row}>
@@ -296,10 +403,10 @@ export function AccountsTab({
                         </View>
                         <View style={styles.tabs}>
                           {(['available', 'occupied', 'inactive'] as const).map((st) => (
-                            <Action
+                            <Chip
                               key={st}
                               label={profileStatusLabels[st]}
-                              subtle={profileStatus !== st}
+                              selected={profileStatus === st}
                               onPress={() => setProfileStatus(st)}
                             />
                           ))}
@@ -307,6 +414,8 @@ export function AccountsTab({
                         <View style={styles.tabs}>
                           <Action
                             label="Guardar perfil"
+                            variant="primary"
+                            compact
                             disabled={busy}
                             onPress={() =>
                               void run(async () => {
@@ -320,21 +429,24 @@ export function AccountsTab({
                               })
                             }
                           />
-                          <Action label="Cancelar" subtle onPress={resetProfileForm} />
+                          <Action label="Cancelar" variant="outline" compact onPress={resetProfileForm} />
                         </View>
                       </>
                     ) : (
                       <View style={styles.heading}>
-                        <View>
-                          <Text style={styles.caption}>
-                            {prof.name}{prof.pin ? ` · PIN: ${prof.pin}` : ''}
+                        <View style={localStyles.profileInfo}>
+                          <Text style={localStyles.profileName}>
+                            {prof.name}
+                            {prof.pin ? ` · PIN ${prof.pin}` : ''}
                           </Text>
-                          <Text style={styles.muted}>{profileStatusLabels[prof.status]}</Text>
+                          <Badge label={profileStatusLabels[prof.status]} tone={profileStatusTones[prof.status]} />
                         </View>
                         {admin && (
                           <Action
                             label="Editar"
-                            subtle
+                            accessibilityLabel={`Editar perfil ${prof.name}`}
+                            variant="outline"
+                            compact
                             disabled={busy}
                             onPress={() => {
                               setAddingProfileAccountId(undefined);
@@ -350,16 +462,28 @@ export function AccountsTab({
                   </View>
                 ))}
 
-                {admin && (
-                  addingProfileAccountId === item.id ? (
-                    <View style={{ gap: 8, padding: 10, backgroundColor: '#0B101D', borderRadius: 10 }}>
+                {admin &&
+                  (addingProfileAccountId === item.id ? (
+                    <View style={localStyles.profileRow}>
                       <View style={styles.row}>
-                        <Field label="Nombre del nuevo perfil" value={profileName} change={setProfileName} placeholder="Perfil extra" />
-                        <Field label="PIN (opcional)" value={profilePin} change={setProfilePin} keyboard="number-pad" />
+                        <Field
+                          label="Nombre del nuevo perfil"
+                          value={profileName}
+                          change={setProfileName}
+                          placeholder="Perfil extra"
+                        />
+                        <Field
+                          label="PIN (opcional)"
+                          value={profilePin}
+                          change={setProfilePin}
+                          keyboard="number-pad"
+                        />
                       </View>
                       <View style={styles.tabs}>
                         <Action
                           label="Agregar perfil"
+                          variant="primary"
+                          compact
                           disabled={busy}
                           onPress={() =>
                             void run(async () => {
@@ -372,13 +496,14 @@ export function AccountsTab({
                             })
                           }
                         />
-                        <Action label="Cancelar" subtle onPress={resetProfileForm} />
+                        <Action label="Cancelar" variant="outline" compact onPress={resetProfileForm} />
                       </View>
                     </View>
                   ) : (
                     <Action
                       label="+ Agregar perfil"
-                      subtle
+                      variant="gold"
+                      compact
                       disabled={busy}
                       onPress={() => {
                         setEditingProfileId(undefined);
@@ -387,13 +512,46 @@ export function AccountsTab({
                         setAddingProfileAccountId(item.id);
                       }}
                     />
-                  )
-                )}
+                  ))}
               </View>
             )}
-          </View>
+          </Card>
         );
       })}
     </>
   );
 }
+
+const localStyles = StyleSheet.create({
+  filterRow: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  badgeGroup: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  profilesSection: {
+    gap: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSubtle,
+  },
+  profileRow: {
+    gap: 8,
+    padding: 12,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+  },
+  profileInfo: {
+    gap: 6,
+  },
+  profileName: {
+    color: colors.inkPrimary,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+});

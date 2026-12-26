@@ -1,17 +1,30 @@
 import { useMemo, useState } from 'react';
-import { Alert, Share, Text, View } from 'react-native';
+import { Alert, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { addDaysToDate, money, request, todayDate } from '../lib/api';
 import type { Account, Client, Service, Subscription } from '../types';
-import { Action, Field, styles } from './ui';
+import { colors } from './theme';
+import {
+  Action,
+  Badge,
+  type BadgeTone,
+  Card,
+  Chip,
+  CollapsibleFormCard,
+  EmptyState,
+  Field,
+  SectionHeader,
+  StatCard,
+  styles,
+} from './ui';
 
 type Filter = 'Todas' | 'Vencidas' | 'Por vencer' | 'Activas' | 'Canceladas';
 
 function getSubStatus(item: Subscription, today: string, soonLimit: string) {
-  if (item.cancelled_at) return { label: 'Cancelada', kind: 'cancelled' as const };
-  if (item.due_on < today) return { label: 'Vencida', kind: 'overdue' as const };
-  if (item.due_on === today) return { label: 'Vence hoy', kind: 'soon' as const };
-  if (item.due_on <= soonLimit) return { label: 'Por vencer', kind: 'soon' as const };
-  return { label: 'Activa', kind: 'active' as const };
+  if (item.cancelled_at) return { label: 'Cancelada', kind: 'cancelled' as const, tone: 'neutral' as BadgeTone };
+  if (item.due_on < today) return { label: 'Vencida', kind: 'overdue' as const, tone: 'overdue' as BadgeTone };
+  if (item.due_on === today) return { label: 'Vence hoy', kind: 'soon' as const, tone: 'soon' as BadgeTone };
+  if (item.due_on <= soonLimit) return { label: 'Por vencer', kind: 'soon' as const, tone: 'soon' as BadgeTone };
+  return { label: 'Activa', kind: 'active' as const, tone: 'active' as BadgeTone };
 }
 
 export function SubscriptionsTab({
@@ -39,6 +52,7 @@ export function SubscriptionsTab({
   run: (work: () => Promise<void>) => Promise<void>;
   refresh: (newOffset?: number) => Promise<void>;
 }) {
+  const [formOpen, setFormOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>('Todas');
   const [search, setSearch] = useState('');
   const [clientId, setClientId] = useState('');
@@ -52,6 +66,19 @@ export function SubscriptionsTab({
 
   const today = todayDate(0);
   const soonLimit = todayDate(3);
+
+  const summary = useMemo(() => {
+    let active = 0;
+    let soon = 0;
+    let overdue = 0;
+    for (const item of subscriptions) {
+      const st = getSubStatus(item, today, soonLimit);
+      if (st.kind === 'active') active++;
+      else if (st.kind === 'soon') soon++;
+      else if (st.kind === 'overdue') overdue++;
+    }
+    return { active: active + soon, soon, overdue };
+  }, [subscriptions, today, soonLimit]);
 
   const availableProfiles = useMemo(() => {
     if (!serviceId) return [];
@@ -73,7 +100,7 @@ export function SubscriptionsTab({
       const st = getSubStatus(item, today, soonLimit);
       if (filter === 'Vencidas' && st.kind !== 'overdue') return false;
       if (filter === 'Por vencer' && st.kind !== 'soon') return false;
-      if (filter === 'Activas' && (st.kind === 'cancelled')) return false;
+      if (filter === 'Activas' && st.kind === 'cancelled') return false;
       if (filter === 'Canceladas' && st.kind !== 'cancelled') return false;
       if (!query) return true;
       return [item.client_name, item.service_name, item.account_email ?? '', item.profile_name ?? '', item.notes]
@@ -103,38 +130,64 @@ export function SubscriptionsTab({
 
   return (
     <>
+      <View style={styles.statsRow}>
+        <StatCard label="Activas" value={summary.active} tone="blue" />
+        <StatCard label="Por vencer" value={summary.soon} tone="gold" />
+        <StatCard label="Vencidas" value={summary.overdue} tone="danger" />
+      </View>
+
       {admin && !renewingId && (
-        <View style={styles.card}>
-          <Text style={styles.title}>Nueva suscripción</Text>
-          <Text style={styles.caption}>Cliente</Text>
+        <CollapsibleFormCard
+          title="Nueva suscripción"
+          subtitle="Asigna un servicio y perfil a un cliente"
+          open={formOpen}
+          onToggle={() => setFormOpen((prev) => !prev)}
+          openLabel="+ Nueva"
+        >
+          <Text style={styles.fieldLabel}>Cliente</Text>
           <View style={styles.tabs}>
             {clients.map((item) => (
-              <Action key={item.id} label={item.name} subtle={item.id !== clientId} onPress={() => setClientId(item.id)} />
+              <Chip
+                key={item.id}
+                label={item.name}
+                selected={item.id === clientId}
+                onPress={() => setClientId(item.id)}
+              />
             ))}
           </View>
-          <Text style={styles.caption}>Servicio</Text>
+
+          <Text style={styles.fieldLabel}>Servicio</Text>
           <View style={styles.tabs}>
             {services.map((item) => (
-              <Action key={item.id} label={item.name} subtle={item.id !== serviceId} onPress={() => selectService(item)} />
+              <Chip
+                key={item.id}
+                label={item.name}
+                selected={item.id === serviceId}
+                onPress={() => selectService(item)}
+              />
             ))}
           </View>
+
           {(!clients.length || !services.length) && (
             <Text style={styles.muted}>Agrega un cliente y un servicio para continuar.</Text>
           )}
+
+          <Text style={styles.fieldLabel}>Modalidad</Text>
           <View style={styles.tabs}>
-            <Action label="Perfil" subtle={saleMode !== 'profile'} onPress={() => setSaleMode('profile')} />
-            <Action label="Cuenta completa" subtle={saleMode !== 'full'} onPress={() => setSaleMode('full')} />
+            <Chip label="Perfil" selected={saleMode === 'profile'} tone="gold" onPress={() => setSaleMode('profile')} />
+            <Chip label="Cuenta completa" selected={saleMode === 'full'} tone="gold" onPress={() => setSaleMode('full')} />
           </View>
+
           {!!serviceId && (
             <>
-              <Text style={styles.caption}>Cuenta / perfil disponible (opcional)</Text>
+              <Text style={styles.fieldLabel}>Cuenta / perfil disponible (opcional)</Text>
               <View style={styles.tabs}>
-                <Action label="Sin asignar" subtle={profileId !== ''} onPress={() => setProfileId('')} />
+                <Chip label="Sin asignar" selected={profileId === ''} onPress={() => setProfileId('')} />
                 {availableProfiles.map((prof) => (
-                  <Action
+                  <Chip
                     key={prof.id}
                     label={prof.label}
-                    subtle={profileId !== prof.id}
+                    selected={profileId === prof.id}
                     onPress={() => setProfileId(prof.id)}
                   />
                 ))}
@@ -144,10 +197,15 @@ export function SubscriptionsTab({
               )}
             </>
           )}
-          <Field label="Vencimiento (AAAA-MM-DD)" value={due} change={setDue} placeholder="2027-01-15" />
-          <Field label="Notas (opcional)" value={notes} change={setNotes} placeholder="Detalle o referencia" />
+
+          <View style={styles.row}>
+            <Field label="Vencimiento (AAAA-MM-DD)" value={due} change={setDue} placeholder="2027-01-15" />
+            <Field label="Notas (opcional)" value={notes} change={setNotes} placeholder="Detalle o referencia" />
+          </View>
+
           <Action
             label="Guardar suscripción"
+            variant="primary"
             disabled={busy || !clientId || !serviceId}
             onPress={() =>
               void run(async () => {
@@ -161,62 +219,107 @@ export function SubscriptionsTab({
                 });
                 setProfileId('');
                 setNotes('');
+                setFormOpen(false);
                 await refresh(0);
               })
             }
           />
-        </View>
+        </CollapsibleFormCard>
       )}
 
-      <View style={styles.tabs}>
+      <SectionHeader
+        title="Suscripciones"
+        subtitle={`${filtered.length} ${filtered.length === 1 ? 'resultado' : 'resultados'}`}
+      />
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={localStyles.filterRow}>
         {(['Todas', 'Vencidas', 'Por vencer', 'Activas', 'Canceladas'] as Filter[]).map((item) => (
-          <Action key={item} label={item} subtle={filter !== item} onPress={() => setFilter(item)} />
+          <Chip
+            key={item}
+            label={item}
+            selected={filter === item}
+            tone={item === 'Por vencer' ? 'gold' : 'blue'}
+            onPress={() => setFilter(item)}
+          />
         ))}
-      </View>
+      </ScrollView>
 
-      <Field label={`Buscar suscripciones (${filtered.length})`} value={search} change={setSearch} placeholder="Cliente, servicio o correo…" />
+      <Field
+        label="Buscar suscripciones"
+        value={search}
+        change={setSearch}
+        placeholder="Cliente, servicio o correo…"
+      />
 
-      {filtered.length === 0 && <Text style={styles.caption}>No hay suscripciones en esta vista.</Text>}
+      {filtered.length === 0 && (
+        <EmptyState
+          title="No hay suscripciones en esta vista"
+          description="Prueba cambiando el filtro o registra una nueva suscripción."
+        />
+      )}
 
       {filtered.map((item) => {
         const st = getSubStatus(item, today, soonLimit);
         const daysStep = item.service_duration_days || 30;
         const quickDate = addDaysToDate(item.due_on > today ? item.due_on : today, daysStep);
+        const cardAccent =
+          st.kind === 'overdue' ? 'danger' : st.kind === 'soon' ? 'gold' : st.kind === 'active' ? 'blue' : undefined;
+
         return (
-          <View key={item.id} style={styles.card}>
+          <Card key={item.id} accent={cardAccent}>
             <View style={styles.heading}>
-              <Text style={styles.title}>{item.client_name}</Text>
-              <Text style={[styles.badge, st.kind === 'overdue' && styles.danger, st.kind === 'overdue' && styles.dangerText]}>
-                {st.label}
+              <View style={localStyles.cardTitleWrap}>
+                <Text style={styles.title}>{item.client_name}</Text>
+                <Text style={styles.caption}>
+                  {item.service_name} · {item.sale_mode === 'full' ? 'Cuenta completa' : 'Perfil'}
+                </Text>
+              </View>
+              <Badge label={st.label} tone={st.tone} />
+            </View>
+
+            <View style={localStyles.metaRow}>
+              <Text style={styles.priceText}>{money(item.price_cents)}</Text>
+              <Text style={styles.muted}>
+                {item.cancelled_at ? 'Suscripción cancelada' : `Vence el ${item.due_on}`}
               </Text>
             </View>
-            <Text style={styles.caption}>
-              {item.service_name} ({item.sale_mode === 'full' ? 'Completa' : 'Perfil'}) · {money(item.price_cents)}
-            </Text>
-            <Text style={styles.caption}>
-              {item.cancelled_at ? 'Cancelada' : `Vence el ${item.due_on}`}
-            </Text>
+
             {!!item.account_email && (
-              <Text style={styles.muted}>
-                Cuenta: {item.account_email}
-                {item.profile_name ? ` · ${item.profile_name}` : ''}
-                {item.profile_pin ? ` · PIN ${item.profile_pin}` : ''}
-              </Text>
+              <View style={styles.subPanel}>
+                <Text style={localStyles.credLabel}>Credenciales asignadas</Text>
+                <Text style={styles.caption}>
+                  {item.account_email}
+                  {item.profile_name ? ` · ${item.profile_name}` : ''}
+                  {item.profile_pin ? ` · PIN ${item.profile_pin}` : ''}
+                </Text>
+              </View>
             )}
+
             {!!item.notes && <Text style={styles.muted}>{item.notes}</Text>}
 
             <View style={styles.tabs}>
               {!!item.account_email && (
-                <Action label="Compartir acceso" subtle disabled={busy} onPress={() => void shareCredentials(item)} />
+                <Action
+                  label="Compartir acceso"
+                  accessibilityLabel={`Compartir acceso de ${item.client_name}`}
+                  variant="subtle"
+                  compact
+                  disabled={busy}
+                  onPress={() => void shareCredentials(item)}
+                />
               )}
               {admin && !item.cancelled_at && (
                 renewingId === item.id ? (
-                  <View style={{ width: '100%', gap: 8 }}>
+                  <View style={localStyles.renewBox}>
                     <Field label="Nuevo vencimiento (AAAA-MM-DD)" value={renewDue} change={setRenewDue} />
                     <View style={styles.tabs}>
-                      <Action label={`+${daysStep} días (${quickDate})`} subtle onPress={() => setRenewDue(quickDate)} />
+                      <Chip label={`+${daysStep} días (${quickDate})`} tone="gold" selected={renewDue === quickDate} onPress={() => setRenewDue(quickDate)} />
+                    </View>
+                    <View style={styles.tabs}>
                       <Action
                         label="Confirmar renovación"
+                        variant="primary"
+                        compact
                         disabled={busy}
                         onPress={() =>
                           void run(async () => {
@@ -227,14 +330,24 @@ export function SubscriptionsTab({
                           })
                         }
                       />
-                      <Action label="Volver" subtle onPress={() => { setRenewingId(undefined); setRenewDue(''); }} />
+                      <Action
+                        label="Volver"
+                        variant="outline"
+                        compact
+                        onPress={() => {
+                          setRenewingId(undefined);
+                          setRenewDue('');
+                        }}
+                      />
                     </View>
                   </View>
                 ) : (
                   <>
                     <Action
                       label="Renovar"
-                      subtle
+                      accessibilityLabel={`Renovar suscripción de ${item.client_name}`}
+                      variant="gold"
+                      compact
                       disabled={busy}
                       onPress={() => {
                         setRenewDue(quickDate);
@@ -243,7 +356,9 @@ export function SubscriptionsTab({
                     />
                     <Action
                       label="Cancelar"
-                      danger
+                      accessibilityLabel={`Cancelar suscripción de ${item.client_name}`}
+                      variant="danger"
+                      compact
                       disabled={busy}
                       onPress={() =>
                         Alert.alert(
@@ -268,14 +383,61 @@ export function SubscriptionsTab({
                 )
               )}
             </View>
-          </View>
+          </Card>
         );
       })}
 
-      <View style={styles.tabs}>
-        {offset > 0 && <Action label="Anterior" subtle disabled={busy} onPress={() => void run(() => refresh(offset - 50))} />}
-        {hasMore && <Action label="Siguiente" subtle disabled={busy} onPress={() => void run(() => refresh(offset + 50))} />}
-      </View>
+      {(offset > 0 || hasMore) && (
+        <View style={localStyles.paginationRow}>
+          {offset > 0 && (
+            <Action label="← Anterior" variant="outline" compact disabled={busy} onPress={() => void run(() => refresh(offset - 50))} />
+          )}
+          {hasMore && (
+            <Action label="Siguiente →" variant="subtle" compact disabled={busy} onPress={() => void run(() => refresh(offset + 50))} />
+          )}
+        </View>
+      )}
     </>
   );
 }
+
+const localStyles = StyleSheet.create({
+  filterRow: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  cardTitleWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingTop: 2,
+  },
+  credLabel: {
+    color: colors.gold600,
+    fontSize: 11,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  renewBox: {
+    width: '100%',
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.royalBorder,
+  },
+  paginationRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 4,
+  },
+});
